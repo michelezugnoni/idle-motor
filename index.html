@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Motori Idle — Officina &amp; Banco Prova</title>
 <link rel="stylesheet" href="css/style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1e2e">
 </head>
 <body>
 <div class="phone" id="app">
@@ -149,5 +151,11 @@
 
 <!-- Entry point unico: i moduli si caricano tra loro (richiede server statico http/https) -->
 <script type="module" src="js/main.js"></script>
+<!-- Service Worker per offline / PWA -->
+<script>
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
 </body>
 </html>
