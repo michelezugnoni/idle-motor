@@ -1,0 +1,11 @@
+{
+  "name": "motori-idle-officina",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Motori Idle — Officina & Banco Prova (replica originale in italiano)",
+  "scripts": {
+    "test": "node test/comprehensive.test.mjs",
+    "test:core": "node test/calcolo.test.mjs"
+  }
+}
