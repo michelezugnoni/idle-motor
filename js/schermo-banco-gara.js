@@ -186,10 +186,20 @@ function onPedaleUp(e) {
 
 export function aggiornaGaraTick(dt) {
   if (!garaStato || !garaStato.premuto) return;
-  garaStato.progresso += dt * 60;
+  garaStato.progresso += dt * 120;
   if (garaStato.progresso >= 103) {
+    garaStato.bonusTotale -= 0.10;
+    garaStato.esiti.push("Cambio tardi!");
+    mostraToast("Marcia " + garaStato.marcia + ": Cambio tardi!");
+    if (garaStato.marcia >= 4) { fineGara(); return; }
+    garaStato.marcia++;
+    garaStato.progresso = 0;
     garaStato.premuto = false;
     const pedale = $("#btnPedaleGara"); if(pedale) pedale.classList.remove("pressed");
+    $("#avvisoCambio").textContent = "TIENI PREMUTO IL PEDALE";
+    $("#marcatoreCambio").style.left = "0%";
+    [1,2,3,4].forEach(m => { const el=$("#marcia"+m); el.className="race-gear "+(m===garaStato.marcia?"active":m<garaStato.marcia?"fatta":""); });
+    return;
   }
   $("#marcatoreCambio").style.left = clamp(garaStato.progresso, 0, 100) + "%";
   const p = garaStato.progresso;

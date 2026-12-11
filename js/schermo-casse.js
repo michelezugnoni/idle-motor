@@ -55,10 +55,11 @@ function apriCassa(cassaId, usaChiave=true) {
   let html = `<div class='modal-header'><div class='modal-title'>🧰 Cassa ${cassa.nome.toUpperCase()} aperta</div><button class='modal-close'>✕</button></div><div class='modal-body'>`;
   carte.forEach(c => {
     const r = RARITA.find(x=>x.id===c.rarita);
+    const desc = c.desc || c.effettoNome || "Bonus passivo per il tuo motore";
     html += `<div class='pannello' style='border-color:${r.colore};margin:8px 0;text-align:center;'>
-      <div style='font-size:28px;'>${c.icon}</div>
+      <div style='font-size:28px;'>${c.icona || "🃏"}</div>
       <div style='color:${r.colore};font-weight:900;font-size:13px;text-transform:uppercase;'>${c.nome}</div>
-      <div style='font-size:10px;color:var(--text-dim);margin:4px 0;'>${escapeHtml(c.desc)}</div>
+      <div style='font-size:10px;color:var(--text-dim);margin:4px 0;'>${escapeHtml(desc)}</div>
       <div style='color:${r.colore};font-weight:900;font-size:11px;'>${r.nome.toUpperCase()}</div>
     </div>`;
   });
