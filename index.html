@@ -7,104 +7,146 @@
 <link rel="stylesheet" href="css/style.css">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0b1e2e">
+<!-- Preload tech font -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&display=swap" rel="stylesheet">
 </head>
 <body>
 <div class="phone" id="app">
 
-  <!-- ===== Barra superiore ===== -->
+  <!-- ===== TOP BAR ===== -->
   <header class="topbar">
-    <div class="pill pill-stati">
-      <div class="stato-riga"><span class="icona trofeo">🏆</span><span id="uiTrofei">0</span></div>
-      <div class="stato-riga"><span class="icona gemma">◆</span><span id="uiGemme" class="testo-viola">60</span></div>
+    <div class="topbar-left">
+      <div class="stat-pill">
+        <div class="stat-row"><span class="stat-icon trophy">🏆</span><span id="uiTrofei">0</span></div>
+        <div class="stat-row"><span class="stat-icon gem">◆</span><span id="uiGemme" class="gem">0</span></div>
+      </div>
     </div>
-    <div class="titolo-centrale">
-      <div id="uiNomeMotore" class="nome-motore">TOSAERBA</div>
-      <div class="reddito"><span id="uiReddito">€ 0/min</span></div>
+    <div class="topbar-center">
+      <div id="uiNomeMotore" class="engine-title">TOSAERBA</div>
+      <div id="uiReddito" class="engine-income">€ 0/min</div>
     </div>
-    <button class="pill pill-soldi" id="uiSoldiBtn" title="Cassa">
-      <span class="chip-soldi">$</span><span id="uiSoldi">€ 60</span>
-    </button>
+    <div class="topbar-right">
+      <button class="cash-pill" id="uiSoldiBtn" title="Cassa">
+        <span class="cash-chip">$</span><span id="uiSoldi">€ 60</span>
+      </button>
+    </div>
   </header>
 
   <main id="schermi">
 
     <!-- ===== MOTORE ===== -->
     <section id="schermo-motore" class="schermo attivo">
-      <div class="palco" id="palco">
-        <canvas id="telaioMotore" width="1080" height="900"></canvas>
+      <div class="stage" id="palco">
+        <canvas id="engineCanvas" width="1080" height="900"></canvas>
 
-        <div class="cruscotto cruscotto-sinistra-alta">
-          <div class="etichetta">CONTA-GIRI <span class="unita">G/MIN</span></div>
-          <div class="indicatore"><div class="ago" id="agoContagiri"></div><div class="perno"></div></div>
-          <div class="valore-grande" id="uiGiri">0</div>
+        <!-- Dashboard gauges around engine -->
+        <div class="gauge gauge-rpm">
+          <div class="gauge-label">CONTA-GIRI <span class="gauge-unit">G/MIN</span></div>
+          <div class="gauge-circular">
+            <svg viewBox="0 0 72 72">
+              <circle class="gauge-bg" cx="36" cy="36" r="30"/>
+              <circle class="gauge-redzone" cx="36" cy="36" r="30" stroke-dasharray="60" stroke-dashoffset="180"/>
+              <circle class="gauge-fg" id="rpmFg" cx="36" cy="36" r="30"/>
+            </svg>
+            <div class="gauge-needle" id="rpmNeedle"></div>
+            <div class="gauge-center"></div>
+            <div class="gauge-target" id="rpmTarget"></div>
+          </div>
+          <div class="gauge-value" id="uiGiri">0</div>
         </div>
 
-        <div class="cruscotto cruscotto-coppia">
-          <div class="etichetta">COPPIA</div>
-          <div class="valore-media" id="uiCoppia">0 <span class="unita">Nm</span></div>
+        <div class="gauge gauge-torque">
+          <div class="gauge-label">COPPIA <span class="gauge-unit">Nm</span></div>
+          <div class="gauge-value" id="uiCoppia">0</div>
         </div>
 
-        <div class="cruscotto cruscotto-temperatura">
-          <div class="etichetta">TEMPERATURA</div>
-          <div class="valore-media" id="uiTemperatura">0 <span class="unita">°C</span></div>
-          <div class="barra-temperatura"><div class="marcatore-temperatura" id="marcatoreTemperatura"></div></div>
+        <div class="gauge gauge-power">
+          <div class="gauge-label">POTENZA <span class="gauge-unit">CV</span></div>
+          <div class="gauge-circular">
+            <svg viewBox="0 0 72 72">
+              <circle class="gauge-bg" cx="36" cy="36" r="30"/>
+              <circle class="gauge-fg" id="powerFg" cx="36" cy="36" r="30"/>
+            </svg>
+            <div class="gauge-needle" id="powerNeedle"></div>
+            <div class="gauge-center"></div>
+            <div class="gauge-target" id="powerTarget"></div>
+          </div>
+          <div class="gauge-value" id="uiPotenza">0</div>
         </div>
 
-        <div class="cruscotto cruscotto-destra-alta">
-          <div class="etichetta">POTENZA <span class="unita">CV</span></div>
-          <div class="indicatore"><div class="ago" id="agoPotenza"></div><div class="perno"></div><div class="marcatore-obiettivo"></div></div>
-          <div class="valore-grande azzurro" id="uiPotenza">0</div>
+        <div class="gauge gauge-eff">
+          <div class="gauge-label">EFFICIENZA <span class="gauge-unit">%</span></div>
+          <div class="gauge-value" id="uiEfficienza">0</div>
         </div>
 
-        <div class="cruscotto cruscotto-sinistra-bassa">
-          <div class="etichetta">EFFICIENZA <span class="unita" id="uiObiettivoEff">≥ 28</span></div>
-          <div class="valore-media ambi" id="uiEfficienza">0%</div>
-          <div class="mini-barra"><div id="barraEfficienzaMini" class="riempimento-griglia ambi-fill"></div></div>
+        <div class="gauge gauge-temp">
+          <div class="gauge-label">TEMPERATURA <span class="gauge-unit">°C</span></div>
+          <div class="gauge-value" id="uiTemperatura">0</div>
+          <div class="gauge-bar gauge-bar-temp"><div class="gauge-marker" id="tempMarker"></div></div>
         </div>
 
-        <div class="cruscotto cruscotto-destra-bassa">
-          <div class="etichetta">MISCELA <span class="stato-buono" id="uiStatoMiscela">BUONA</span></div>
-          <div class="valore-media" id="uiMiscela">14,7</div>
-          <div class="barra-miscela"><div class="marcatore-miscela" id="marcatoreMiscela"></div></div>
+        <div class="gauge gauge-afr">
+          <div class="gauge-label">MISCELA <span class="gauge-unit">AFR</span></div>
+          <div class="gauge-value" id="uiMiscela">14.7</div>
+          <div class="gauge-bar gauge-bar-afr"><div class="gauge-marker" id="afrMarker"></div></div>
         </div>
 
-        <div class="popup-guadagno" id="popupGuadagno"></div>
+        <!-- Payout popup -->
+        <div class="payout-popup" id="popupGuadagno"></div>
       </div>
 
-      <div class="riga-suggerimento">
-        <div class="suggerimento-testo"><span class="bandiera">⚑</span><span id="uiSuggerimento">Tocca o tieni premuto il motore per farlo salire di giri.</span></div>
-        <div class="widget-giri">
-          <div class="badge-percentuale" id="uiMancate">0%</div>
-          <div class="anello-soldi" title="Accelerata automatica">
-            <svg viewBox="0 0 36 36"><circle class="anello-bg" cx="18" cy="18" r="15"/><circle class="anello-fg" id="anelloAuto" cx="18" cy="18" r="15"/></svg>
+      <!-- Hint bar -->
+      <div class="hint-bar">
+        <div class="hint-text"><span class="hint-flag">⚑</span><span id="uiSuggerimento">Tocca o tieni premuto il motore per farlo salire di giri.</span></div>
+        <div class="hint-widget">
+          <div class="misfire-badge" id="uiMancate">0%</div>
+          <div class="payout-ring" title="Accelerata automatica">
+            <svg viewBox="0 0 34 34">
+              <circle class="payout-ring-bg" cx="17" cy="17" r="14.5"/>
+              <circle class="payout-ring-fg" id="autoRing" cx="17" cy="17" r="14.5"/>
+            </svg>
             <span>$</span>
           </div>
         </div>
       </div>
 
-      <button id="btnAccelerare" class="btn-accelera">
-        <span class="titolo-accelera">TIENI PREMUTO PER ACCELERARE</span>
-        <span class="sotto-accelera" id="uiSottoAccelera">oppure tocca e tieni premuto il motore · rilascia per rallentare</span>
-      </button>
-
-      <div class="riga-certificazione">
-        <div class="posizione-motore" id="uiPosizione">1/24</div>
-        <div class="stelle" id="uiStelle">☆☆☆</div>
-        <div class="barra-progresso barra-blu"><span id="uiBarraPotenzaTesto">0 / 0 CV</span><div class="riempimento" id="barraPotenza"></div></div>
-        <div class="barra-progresso barra-verde"><span id="uiBarraEfficienzaTesto">0 / 0%</span><div class="riempimento" id="barraEfficienza"></div></div>
+      <!-- Certification row -->
+      <div class="cert-row">
+        <div class="cert-pos" id="uiPosizione">1/24</div>
+        <div class="cert-stars" id="uiStelle">☆☆☆</div>
+        <div class="cert-bar hp">
+          <label id="uiBarraPotenzaTesto">0 / 0 CV</label>
+          <div class="fill" id="barraPotenza"></div>
+        </div>
+        <div class="cert-bar eff">
+          <label id="uiBarraEfficienzaTesto">0 / 0%</label>
+          <div class="fill" id="barraEfficienza"></div>
+        </div>
       </div>
 
-      <button id="btnCertifica" class="btn-certifica" disabled>CERTIFICAZIONE NON PRONTA</button>
+      <!-- Certify button -->
+      <button id="btnCertifica" class="certify-btn" disabled>CERTIFICAZIONE NON PRONTA</button>
 
-      <div class="schede-gruppi" id="uiGruppiComponenti"></div>
-      <div class="griglia-componenti" id="uiComponenti"></div>
+      <!-- Upgrade tabs -->
+      <div class="upgrade-tabs" id="uiGruppiComponenti"></div>
+
+      <!-- Parts grid -->
+      <div class="parts-grid" id="uiComponenti"></div>
+
+      <!-- Accelerate button (full width at bottom of scroll) -->
+      <button id="btnAccelerare" class="accelerate-btn">
+        <span class="accelerate-title">TIENI PREMUTO PER ACCELERARE</span>
+        <span class="accelerate-sub" id="uiSottoAccelera">oppure tocca e tieni premuto il motore · rilascia per rallentare</span>
+      </button>
     </section>
 
     <!-- ===== CASSE ===== -->
     <section id="schermo-casse" class="schermo">
-      <div class="sotto-schede">
-        <button class="sotto-scheda attiva" data-sottoscheda="casse">CASSE</button>
-        <button class="sotto-scheda" data-sottoscheda="carte">CARTE</button>
+      <div class="sub-tabs">
+        <button class="sub-tab attiva" data-sottoscheda="casse">CASSE</button>
+        <button class="sub-tab" data-sottoscheda="carte">CARTE</button>
       </div>
       <div id="pannelloCasse"></div>
       <div id="pannelloCarte" class="nascosto"></div>
@@ -122,36 +164,37 @@
 
     <!-- ===== BANCO PROVA (DYNO) ===== -->
     <section id="schermo-banco" class="schermo">
-      <div class="sotto-schede tre">
-        <button class="sotto-scheda attiva" data-banco="gara">⚑ GARA</button>
-        <button class="sotto-scheda" data-banco="regolazione">⚙ REGOLAZIONE</button>
-        <button class="sotto-scheda" data-banco="assetto">🔧 ASSETTO</button>
+      <div class="sub-tabs">
+        <button class="sub-tab attiva" data-banco="gara">⚑ GARA</button>
+        <button class="sub-tab" data-banco="regolazione">⚙ REGOLAZIONE</button>
+        <button class="sub-tab" data-banco="assetto">🔧 ASSETTO</button>
       </div>
       <div id="pannelloGara"></div>
       <div id="pannelloRegolazione" class="nascosto"></div>
       <div id="pannelloAssetto" class="nascosto"></div>
     </section>
+
   </main>
 
-  <!-- ===== Navigazione inferiore ===== -->
-  <nav class="navigazione">
-    <button class="voce-nav" data-nav="casse"><span class="icona-nav">🧰</span><span>CASSE</span><i class="pallino" id="pallinoCasse"></i></button>
-    <button class="voce-nav" data-nav="ricerca"><span class="icona-nav">⚗</span><span>RICERCA</span></button>
-    <button class="voce-nav attiva" data-nav="motore"><span class="icona-nav">⚙</span><span>MOTORE</span></button>
-    <button class="voce-nav" data-nav="collezione"><span class="icona-nav">🏠</span><span>COLLEZIONE</span></button>
-    <button class="voce-nav" data-nav="banco"><span class="icona-nav">◔</span><span>BANCO</span><i class="pallino" id="pallinoBanco"></i></button>
+  <!-- ===== BOTTOM NAV ===== -->
+  <nav class="bottom-nav">
+    <button class="nav-item" data-nav="casse"><span class="nav-icon">🧰</span><span>CASSE</span><i class="nav-dot" id="dotCasse"></i></button>
+    <button class="nav-item" data-nav="ricerca"><span class="nav-icon">⚗</span><span>RICERCA</span><i class="nav-dot" id="dotRicerca"></i></button>
+    <button class="nav-item center attiva" data-nav="motore"><span class="nav-icon">⚙</span><span>MOTORE</span></button>
+    <button class="nav-item" data-nav="collezione"><span class="nav-icon">🏠</span><span>COLLEZIONE</span></button>
+    <button class="nav-item" data-nav="banco"><span class="nav-icon">◔</span><span>BANCO</span><i class="nav-dot" id="dotBanco"></i></button>
   </nav>
 
-  <!-- Barretta obiettivo giornaliero -->
+  <!-- Daily objectives bar -->
   <div class="barra-obiettivi" id="barraObiettivi"></div>
 </div>
 
 <div id="radiceModale"></div>
 <div id="toast" class="toast"></div>
 
-<!-- Entry point unico: i moduli si caricano tra loro (richiede server statico http/https) -->
+<!-- Entry point -->
 <script type="module" src="js/main.js"></script>
-<!-- Service Worker per offline / PWA -->
+<!-- Service Worker -->
 <script>
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(() => {});

@@ -1,197 +1,171 @@
-/* Modulo comuni.js — Motori Idle (replica in italiano) */
+/* ============================================================
+   COMUNI — HUD, Modali, Toast, Obiettivi, Pass, Ruota
+   ============================================================ */
 import { calcolaMotore } from "./calcolo.js";
 import { OBIETTIVI, PASS_LIVELLI, PREMI_CALENDARIO } from "./dati.js";
 import { S, defMotore, salva, salvaTraUnPo } from "./stato.js";
 import { $, $$, chiaveData, clamp, escapeHtml, formattaIntero, numeroRomano, soldi } from "./util.js";
 
-function aggiornaIntestazione(calc){
+/* ------- HUD Intestazione ------- */
+export function aggiornaIntestazione(calc) {
   calc = calc || calcolaMotore(S.motoreCorrente);
   const def = defMotore(S.motoreCorrente);
   $("#uiTrofei").textContent = formattaIntero(S.trofei);
   $("#uiGemme").textContent = formattaIntero(S.gemme);
   $("#uiSoldi").textContent = soldi(S.soldi);
   let nome = def.nome;
-  if(S.prestigio > 0) nome += " Mk " + numeroRomano(S.prestigio+1);
+  if (S.prestigio > 0) nome += " Mk " + numeroRomano(S.prestigio+1);
   $("#uiNomeMotore").textContent = nome;
   $("#uiReddito").innerHTML = soldi(calc.reddito) + " <span>/min</span>";
 }
+
+/* ------- Toast ------- */
 let timerToast = null;
-function mostraToast(testo){
+export function mostraToast(testo) {
   const t = $("#toast");
   t.textContent = testo;
-  t.classList.add("visibile");
-  if(timerToast) clearTimeout(timerToast);
-  timerToast = setTimeout(() => t.classList.remove("visibile"), 2600);
-}
-function apriModale(html){
-  const radice = $("#radiceModale");
-  radice.innerHTML = "<div class='sfondo-modale' id='sfondoModale'><div class='finestra-modale'>" + html + "</div></div>";
-  $("#sfondoModale").addEventListener("click", (e) => { if(e.target.id === "sfondoModale") chiudiModale(); });
-  const chiudi = $("#btnChiudiModale");
-  if(chiudi) chiudi.addEventListener("click", chiudiModale);
-}
-function chiudiModale(){ $("#radiceModale").innerHTML = ""; }
-function applicaRicompense(premi){
-  if(!premi) return;
-  if(premi.gemme) S.gemme += premi.gemme;
-  if(premi.soldi) S.soldi += premi.soldi;
-  if(premi.chiaveGrigia) S.chiavi.grigia += premi.chiaveGrigia;
-  if(premi.chiaveViola) S.chiavi.viola += premi.chiaveViola;
-  if(premi.chiaveOro) S.chiavi.oro += premi.chiaveOro;
-  if(premi.trofei) S.trofei += premi.trofei;
-  salvaTraUnPo();
-}
-function testoRicompense(premi){
-  const parti = [];
-  if(premi.gemme) parti.push("◆ " + premi.gemme);
-  if(premi.soldi) parti.push(soldi(premi.soldi));
-  if(premi.chiaveGrigia) parti.push("🔑 " + premi.chiaveGrigia + " grigia");
-  if(premi.chiaveViola) parti.push("🔑 " + premi.chiaveViola + " viola");
-  if(premi.chiaveOro) parti.push("🔑 " + premi.chiaveOro + " oro");
-  if(premi.trofei) parti.push("🏆 " + premi.trofei);
-  return parti.join(" · ");
+  t.classList.add("show");
+  if (timerToast) clearTimeout(timerToast);
+  timerToast = setTimeout(() => t.classList.remove("show"), 2600);
 }
 
-/* ---------- Obiettivi giornalieri, calendario, pass ---------- */
-function controllaGiorno(){
+/* ------- Modali ------- */
+export function apriModale(html) {
+  const root = $("#radiceModale");
+  root.innerHTML = `<div class="modal-backdrop"></div><div class="modal-panel">${html}</div>`;
+  root.querySelector(".modal-close")?.addEventListener("click", chiudiModale);
+  root.querySelector(".modal-backdrop")?.addEventListener("click", chiudiModale);
+}
+export function chiudiModale() { $("#radiceModale").innerHTML = ""; }
+
+/* ------- Ricompense ------- */
+export function applicaRicompense(r) {
+  if (r.soldi) { S.soldi += r.soldi; mostraToast("+" + soldi(r.soldi)); }
+  if (r.gemme) { S.gemme += r.gemme; mostraToast("+" + r.gemme + " ◆"); }
+  if (r.chiavi) { Object.keys(r.chiavi).forEach(k => S.chiavi[k] = (S.chiavi[k]||0) + r.chiavi[k]); }
+  if (r.carte) { Object.keys(r.carte).forEach(k => S.carte[k] = (S.carte[k]||0) + r.carte[k]); }
+  if (r.trofei) { S.trofei += r.trofei; }
+  if (r.xp) { aggiungiEsperienzaPass(r.xp); }
+  salva();
+}
+export function testoRicompense(r) {
+  const parts = [];
+  if (r.soldi) parts.push("+" + soldi(r.soldi));
+  if (r.gemme) parts.push("+" + r.gemme + " ◆");
+  if (r.chiavi) parts.push(Object.entries(r.chiavi).map(([k,v])=>`${v} χ ${k}`).join(", "));
+  if (r.carte) parts.push(Object.entries(r.carte).map(([k,v])=>`${v}× ${k}`).join(", "));
+  if (r.trofei) parts.push("+" + r.trofei + " 🏆");
+  return parts.join(" · ");
+}
+
+/* ------- Giorno / Obiettivi ------- */
+export function controllaGiorno() {
   const oggi = chiaveData();
-  if(S.obiettivi.data !== oggi){
+  if (S.obiettivi.data !== oggi) {
     S.obiettivi = {data:oggi, valori:{giri:0, componenti:0, gare:0, casse:0}, riscossi:{}};
-    S.cassaExtra = {data:oggi, usate:0};
-    S.ruotaData = "";
+    S.calendario.giorno = (S.calendario.dataUltimoRiscatto === oggi) ? S.calendario.giorno : Math.min(S.calendario.giorno+1, PREMI_CALENDARIO.length);
+    S.regaloGratuitoTs = 0; S.cassaExtra = {data:oggi, usate:0};
   }
-  if(!S.ruotaData) S.ruotaData = "";
 }
-function aggiungiObiettivo(id, quantita){
-  controllaGiorno();
-  if(S.obiettivi.valori[id] === undefined) return;
-  S.obiettivi.valori[id] += quantita;
-  salvaTraUnPo();
+export function aggiungiObiettivo(tipo, val=1) {
+  if (!S.obiettivi.valori[tipo]) return;
+  S.obiettivi.valori[tipo] = Math.min(S.obiettivi.valori[tipo] + val, OBIETTIVI.find(o=>o.id===tipo)?.soglia||999);
+  aggiornaBarraObiettivi();
 }
-function livelloPass(){
-  return clamp(Math.floor(S.pass.esperienza/100) + 1, 1, 10);
-}
-function aggiungiEsperienzaPass(punti){
-  const prima = livelloPass();
-  S.pass.esperienza += punti;
-  const dopo = livelloPass();
-  if(dopo > prima){
-    mostraToast("Pass Stagione: livello " + dopo + " raggiunto! Riscuoti la ricompensa.");
-    if(window.navigator && navigator.vibrate) navigator.vibrate(60);
-  }
-  salvaTraUnPo();
-}
-function aggiornaBarraObiettivi(){
-  controllaGiorno();
-  let completati = 0, pronti = 0;
-  for(const o of OBIETTIVI){
-    const v = S.obiettivi.valori[o.id] || 0;
-    if(v >= o.traguardo) completati++;
-    if(v >= o.traguardo && !S.obiettivi.riscossi[o.id]) pronti++;
-  }
+export function aggiornaBarraObiettivi() {
   const bar = $("#barraObiettivi");
-  bar.innerHTML = "<button id='btnApriObiettivi'>🎯 Obiettivi giornalieri <b>" + completati + "/4</b>" +
-    (pronti ? " · <b style='color:var(--ambra)'>"+pronti+" premi pronti</b>" : "") + "</button>";
-  $("#btnApriObiettivi").addEventListener("click", apriModaleAttivita);
-  const regaloPronto = (Date.now() - (S.regaloGratuitoTs||0)) > 4*3600*1000 || !S.regaloGratuitoTs;
-  const pC = $("#pallinoCasse"); if(pC) pC.classList.toggle("visibile", regaloPronto);
-  const pB = $("#pallinoBanco"); if(pB) pB.classList.toggle("visibile", S.tentativi.num >= 5);
-}
-function apriModaleAttivita(){
-  controllaGiorno();
-  const obiettiviHtml = OBIETTIVI.map(o => {
-    const v = Math.min(o.traguardo, Math.floor(S.obiettivi.valori[o.id] || 0));
-    const fatto = (S.obiettivi.valori[o.id] || 0) >= o.traguardo;
-    const riscosso = !!S.obiettivi.riscossi[o.id];
-    return "<div class='riga-obiettivo'><div class='icona-obiettivo'>" + o.icona + "</div>" +
-      "<div class='testi'><div class='nome-obiettivo'>" + escapeHtml(o.nome) + "</div>" +
-      "<div class='barra-sottile'><i style='width:"+clamp(v/o.traguardo*100,0,100)+"%'></i></div>" +
-      "<div class='premi'>Premio: " + testoRicompense(o.premi) + " · " + v + "/" + o.traguardo + " " + o.unita + "</div></div>" +
-      "<button class='btn-riscatta' data-obiettivo='"+o.id+"' " + ((fatto && !riscosso) ? "" : "disabled") + ">" + (riscosso ? "SCOSSO" : "RISCUOTI") + "</button></div>";
-  }).join("");
-  const liv = livelloPass();
-  const progressoLivello = (S.pass.esperienza % 100);
-  const passHtml = PASS_LIVELLI.map((p, idx) => {
-    const livello = idx + 1;
-    const ottenuta = S.pass.riscossi.includes(livello);
-    const sbloccata = liv >= livello;
-    return "<div class='pass-cella "+(sbloccata?"ottenuta":"")+"'><span class='num'>" + livello + "</span>" + testoRicompense(p) +
-      (sbloccata && !ottenuta ? "<br><button class='btn-riscatta' style='margin-top:5px; padding:4px 8px;' data-pass='"+livello+"'>RISCUOTI</button>" : "") +
-      (ottenuta ? "<br><span style='color:var(--verde); font-weight:900;'>OK</span>" : "") + "</div>";
-  }).join("");
-  apriModale(
-    "<h2>🎯 Attività giornaliere</h2>" +
-    "<div class='testo'>Completa gli obiettivi per guadagnare gettoni e chiavi. Le gare vinte e le casse aperte contano subito.</div>" +
-    "<div class='sezione-titolo'>Obiettivi di oggi</div>" + obiettiviHtml +
-    "<div class='sezione-titolo'>Ruota della fortuna</div>" +
-    "<div id='contenitoreRuota'><div class='ruota' id='ruotaFortuna'><div class='centro'>GIRA</div></div></div>" +
-    "<button class='btn-viola' id='btnGiraRuota' style='width:100%;' " + (S.ruotaData === chiaveData() ? "disabled" : "") + ">" + (S.ruotaData === chiaveData() ? "Hai già girato oggi" : "GIRA LA RUOTA (free)") + "</button>" +
-    "<div class='sezione-titolo'>Ricompensa giornaliera</div>" +
-    "<div class='testo'>Premio del giorno " + ((S.calendario.giorno||0)+1) + ": <b>" + testoRicompense(PREMI_CALENDARIO[S.calendario.giorno||0]) + "</b></div>" +
-    "<button class='btn-verde' id='btnRiscuotiCalendario' style='width:100%;' " + (S.calendario.dataUltimoRiscatto === chiaveData() ? "disabled" : "") + ">" + (S.calendario.dataUltimoRiscatto === chiaveData() ? "GIÀ RISCOSSO OGGI" : "RISCUOTI IL PREMIO DI OGGI") + "</button>" +
-    "<div class='sezione-titolo'>Pass Stagione — livello " + liv + "</div>" +
-    "<div class='barra-sottile verde' style='margin-bottom:9px;'><i style='width:"+progressoLivello+"%'></i></div>" +
-    "<div class='pass-livelli'>" + passHtml + "</div>" +
-    "<div class='testo'>Guadagni esperienza giocando: accelerando, migliorando componenti, gareggiando e aprendo casse. Il tracciato Elite è una caratteristica a pagamento della versione originale e qui è solo dimostrativo.</div>" +
-    "<button class='btn-scuro' id='btnChiudiModale' style='width:100%; margin-top:6px;'>CHIUDI</button>"
-  );
-  $$("#radiceModale [data-obiettivo]").forEach(b => b.addEventListener("click", () => {
-    const o = OBIETTIVI.find(x => x.id === b.dataset.obiettivo);
-    if(o && !S.obiettivi.riscossi[o.id]){
-      S.obiettivi.riscossi[o.id] = true;
-      applicaRicompense(o.premi);
-      mostraToast("Obiettivo completato: " + testoRicompense(o.premi));
-      salva(); apriModaleAttivita(); aggiornaIntestazione();
-    }
-  }));
-  $$("#radiceModale [data-pass]").forEach(b => b.addEventListener("click", () => {
-    const liv2 = parseInt(b.dataset.pass, 10);
-    if(!S.pass.riscossi.includes(liv2)){
-      S.pass.riscossi.push(liv2);
-      applicaRicompense(PASS_LIVELLI[liv2-1]);
-      mostraToast("Ricompensa Pass riscossa: " + testoRicompense(PASS_LIVELLI[liv2-1]));
-      salva(); apriModaleAttivita(); aggiornaIntestazione();
-    }
-  }));
-  const btnRuota = $("#btnGiraRuota");
-  if(btnRuota && !btnRuota.disabled) btnRuota.addEventListener("click", giraRuota);
-  const btnCal = $("#btnRiscuotiCalendario");
-  if(btnCal && !btnCal.disabled) btnCal.addEventListener("click", () => {
-    const oggi = chiaveData();
-    if(S.calendario.dataUltimoRiscatto === oggi) return;
-    const premio = PREMI_CALENDARIO[S.calendario.giorno || 0];
-    S.calendario.dataUltimoRiscatto = oggi;
-    S.calendario.giorno = ((S.calendario.giorno || 0) + 1) % 7;
-    applicaRicompense(premio);
-    mostraToast("Premio giornaliero: " + testoRicompense(premio));
-    salva(); apriModaleAttivita(); aggiornaIntestazione();
-  });
-}
-function giraRuota(){
-  const oggi = chiaveData();
-  if(S.ruotaData === oggi) return;
-  S.ruotaData = oggi;
-  const premi = [
-    {gemme:15}, {soldi:0}, {gemme:30}, {chiaveGrigia:1}, {gemme:10}, {chiaveViola:1}, {gemme:75}, {soldi:0}
-  ];
-  const indice = Math.floor(Math.random()*8);
-  const gradiBase = 360*5;
-  const gradiSettore = indice*45 + 22;
-  const ruota = $("#ruotaFortuna");
-  if(ruota) ruota.style.transform = "rotate(" + (gradiBase - gradiSettore) + "deg)";
-  const btn = $("#btnGiraRuota");
-  if(btn){ btn.disabled = true; btn.textContent = "STA GIRANDO..."; }
-  setTimeout(() => {
-    const premio = premi[indice];
-    if(premio.soldi === 0 && !premio.gemme && !premio.chiaveGrigia && !premio.chiaveViola){
-      mostraToast("La ruota si ferma su un settore vuoto. Riprova domani!");
-    } else {
-      applicaRicompense(premio);
-      mostraToast("La ruota premia: " + testoRicompense(premio) + "!");
-    }
-    salva(); aggiornaIntestazione();
-    const b = $("#btnGiraRuota"); if(b) b.textContent = "HAI GIÀ GIRATO OGGI";
-  }, 2800);
+  if (!bar) return;
+  const completati = Object.entries(S.obiettivi.valori).filter(([k,v])=>v>= (OBIETTIVI.find(o=>o.id===k)?.soglia||999)).length;
+  if (completati === 0) { bar.innerHTML = ""; return; }
+  bar.innerHTML = `<b>${completati}/4</b> obiettivi pronti <button class="btn-verde" id="btnApriObiettivi" style="padding:4px 10px;font-size:11px;">RISCUOTI</button>`;
+  $("#btnApriObiettivi")?.addEventListener("click", apriModaleObiettivi);
 }
 
-export { aggiornaIntestazione, mostraToast, apriModale, chiudiModale, applicaRicompense, testoRicompense, controllaGiorno, aggiungiObiettivo, aggiungiEsperienzaPass, aggiornaBarraObiettivi, apriModaleAttivita, giraRuota };
+export function apriModaleObiettivi() {
+  let html = "<div class='modal-header'><div class='modal-title'>Obiettivi Giornalieri</div><button class='modal-close'>✕</button></div><div class='modal-body'>";
+  OBIETTIVI.forEach(o => {
+    const val = S.obiettivi.valori[o.id] || 0;
+    const done = val >= o.soglia;
+    const claimed = S.obiettivi.riscossi[o.id];
+    html += `<div class='pannello' style='margin:8px 0;opacity:${claimed?0.5:1}'>
+      <div style='display:flex;justify-content:space-between;align-items:center'>
+        <div><b>${escapeHtml(o.nome)}</b><br><span style='font-size:11px;color:var(--text-dim)'>${val}/${o.soglia}</span></div>
+        <div style='text-align:right'>${done && !claimed ? `<button class='btn-verde' data-riscatta='${o.id}' style='padding:4px 10px;font-size:11px;'>RISCUOTI</button>` : claimed ? "<span style='color:var(--green)'>✓ Riscosso</span>" : ""}</div>
+      </div></div>`;
+  });
+  html += "<div style='margin-top:12px;padding-top:10px;border-top:1px solid var(--border)'><b>Premio Calendario</b> (Giorno " + S.calendario.giorno + ")</div>";
+  html += "</div>";
+  apriModale(html);
+  $$("#radiceModale [data-riscatta]").forEach(b => b.addEventListener("click", () => riscattaObiettivo(b.dataset.riscatta)));
+  const cal = PREMI_CALENDARIO[Math.min(S.calendario.giorno-1, PREMI_CALENDARIO.length-1)];
+  if (cal && !S.calendario.dataUltimoRiscatto.includes(chiaveData())) {
+    const btn = document.createElement("button");
+    btn.className = "btn-verde"; btn.style.marginTop = "10px"; btn.textContent = "RISCATTA PREMIO GIORNALIERO";
+    btn.onclick = () => { cal.premio.forEach(p => applicaRicompense(p)); S.calendario.dataUltimoRiscatto = chiaveData(); chiudiModale(); apriModaleObiettivi(); };
+    $("#radiceModale .modal-body").appendChild(btn);
+  }
+}
+function riscattaObiettivo(id) {
+  const o = OBIETTIVI.find(x=>x.id===id); if (!o) return;
+  o.premio.forEach(p => applicaRicompense(p));
+  S.obiettivi.riscossi[id] = true; salva(); apriModaleObiettivi(); aggiornaBarraObiettivi();
+}
+
+/* ------- Pass Stagionale ------- */
+export function aggiungiEsperienzaPass(xp) {
+  S.pass.esperienza += xp;
+  while (true) {
+    const lv = PASS_LIVELLI.find(p => p.livello === S.pass.livello + 1);
+    if (!lv || S.pass.esperienza < lv.soglia) break;
+    S.pass.livello++;
+    lv.premio.forEach(p => applicaRicompense(p));
+    mostraToast("Livello Pass " + S.pass.livello + "!");
+  }
+}
+export function apriModalePass() {
+  let html = "<div class='modal-header'><div class='modal-title'>Pass Stagionale</div><button class='modal-close'>✕</button></div><div class='modal-body'>";
+  html += "<div class='pill-bonus'>XP: " + S.pass.esperienza + "</div>";
+  PASS_LIVELLI.forEach(p => {
+    const done = S.pass.livello >= p.livello;
+    const claimed = S.pass.riscossi.includes(p.livello);
+    html += `<div class='pannello' style='margin:8px 0;opacity:${claimed?0.5:1}'>
+      <div style='display:flex;justify-content:space-between;align-items:center'>
+        <div><b>Livello ${p.livello}</b> <span style='color:var(--text-dim)'>${p.soglia} XP</span></div>
+        <div>${done && !claimed ? `<button class='btn-verde' data-pass='${p.livello}' style='padding:4px 10px;font-size:11px;'>RISCUOTI</button>` : claimed ? "<span style='color:var(--green)'>✓</span>" : "<span style='color:var(--text-dim)'>Bloccato</span>"}</div>
+      </div></div>`;
+  });
+  html += "</div>";
+  apriModale(html);
+  $$("#radiceModale [data-pass]").forEach(b => b.addEventListener("click", () => {
+    const lv = parseInt(b.dataset.pass); const p = PASS_LIVELLI.find(x=>x.livello===lv);
+    p.premio.forEach(r => applicaRicompense(r)); S.pass.riscossi.push(lv); salva(); apriModalePass();
+  }));
+}
+
+/* ------- Ruota della fortuna ------- */
+export function giraRuota() {
+  const premi = [
+    {tipo:"soldi", val:Math.round(calcolaMotore(S.motoreCorrente).reddito*30)},
+    {tipo:"gemme", val:50}, {tipo:"gemme", val:100},
+    {tipo:"chiavi", val:{grigia:1}}, {tipo:"chiavi", val:{viola:1}},
+    {tipo:"carte", val:{[["comune","rara","epica"][Math.floor(Math.random()*3)]]:1}},
+    {tipo:"xp", val:500}
+  ];
+  const vincita = premi[Math.floor(Math.random()*premi.length)];
+  applicaRicompense(vincita);
+  mostraToast("Ruota: " + testoRicompense(vincita));
+}
+
+/* ------- Attività (Obiettivi + Pass + Calendario + Ruota) ------- */
+export function apriModaleAttivita() {
+  let html = "<div class='modal-header'><div class='modal-title'>Attività</div><button class='modal-close'>✕</button></div><div class='modal-body'>";
+  html += "<button class='btn-verde' id='btnApriObiettivi' style='width:100%;margin-bottom:8px;'>Obiettivi Giornalieri (" + Object.values(S.obiettivi.valori).filter(v=>v>0).length + "/4)</button>";
+  html += "<button class='btn-viola' id='btnApriPass' style='width:100%;margin-bottom:8px;'>Pass Stagionale (Lv " + (S.pass.livello||0) + ")</button>";
+  html += "<button class='btn-scuro' id='btnGiraRuota' style='width:100%;margin-bottom:8px;'>🎰 Gira la Ruota</button>";
+  html += "<div style='margin-top:12px;padding-top:10px;border-top:1px solid var(--border)'><b>Premio Giornaliero</b> - Giorno " + S.calendario.giorno + "</div>";
+  html += "</div>";
+  apriModale(html);
+  $("#btnApriObiettivi")?.addEventListener("click", () => { chiudiModale(); apriModaleObiettivi(); });
+  $("#btnApriPass")?.addEventListener("click", () => { chiudiModale(); apriModalePass(); });
+  $("#btnGiraRuota")?.addEventListener("click", () => { giraRuota(); });
+}

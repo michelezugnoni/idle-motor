@@ -1,14 +1,16 @@
-/* Modulo schermo-motore.js — Motori Idle (replica in italiano) */
+/* ============================================================
+   SCHERMO MOTORE — Simulazione, gauges, componenti, certificazione
+   ============================================================ */
 import { AudioMotore } from "./audio.js";
 import { calcolaMotore, componenteBloccato, costoComponente } from "./calcolo.js";
 import { aggiornaBarraObiettivi, aggiornaIntestazione, aggiungiEsperienzaPass, aggiungiObiettivo, apriModale, chiudiModale, mostraToast } from "./comuni.js";
 import { DISPOSIZIONI, ETICHETTE_COLLO, GRUPPI, MOTORI, componentiPerMotore } from "./dati.js";
 import { disegnaMotore } from "./disegno.js";
 import { renderizzaCollezione } from "./schermo-collezione.js";
-import { S, defMotore, livelliDi, regolazioneDi, salva, salvaTraUnPo, testoCilindri } from "./stato.js";
+import { S, defMotore, livelliDi, regolazioneDi, salva, salvaTraUnPo, testoCilindri, assetto, coronaDi, ordineDi } from "./stato.js";
 import { $, $$, clamp, dec1, escapeHtml, formattaCv, formattaIntero, numeroRomano, soldi } from "./util.js";
 
-/* ---------- Simulazione in tempo reale ---------- */
+/* ------- State ------- */
 let giriAttuali = 0;
 let angoloAlbero = 0;
 let premuto = false;
@@ -18,283 +20,326 @@ let calcCorrente = null;
 let gruppoSelezionato = 0;
 let quantitaAcquisto = 1;
 let ultimoAggiornamentoUI = 0;
+let autoRevTimer = 0;
 
-function aggiornaSim(dt){
+/* DOM Elements (new structure) */
+const rpmNeedle = $("#rpmNeedle");
+const rpmFg = $("#rpmFg");
+const rpmTarget = $("#rpmTarget");
+const powerNeedle = $("#powerNeedle");
+const powerFg = $("#powerFg");
+const powerTarget = $("#powerTarget");
+const tempMarker = $("#tempMarker");
+const afrMarker = $("#afrMarker");
+const autoRing = $("#autoRing");
+const payoutPopup = $("#popupGuadagno");
+
+/* ------- Helpers ------- */
+function setNeedle(el, deg) { if (el) el.style.transform = `translateX(-50%) rotate(${deg}deg)`; }
+function setCircularProgress(el, pct) {
+  if (!el) return;
+  const dash = 180; // 3/4 circle
+  el.style.strokeDashoffset = dash * (1 - clamp(pct, 0, 1));
+}
+function setMarker(el, pct) { if (el) el.style.left = `${clamp(pct, 0, 100)}%`; }
+function setRing(el, pct) {
+  if (!el) return;
+  const dash = 85;
+  el.style.strokeDashoffset = dash * (1 - clamp(pct, 0, 1));
+}
+
+/* ------- Simulazione tempo reale ------- */
+export function aggiornaSim(dt) {
   const i = S.motoreCorrente;
   const def = defMotore(i);
   calcCorrente = calcolaMotore(i);
+
   const inAccelerazione = premuto || S.autoRev;
-  const giriIdle = Math.max(550, def.giriMax*0.06);
-  const target = inAccelerazione ? def.giriMax*0.985 : giriIdle;
-  const velocita = inAccelerazione ? 2.0 : 0.9;
-  giriAttuali += (target - giriAttuali) * (1 - Math.exp(-dt*velocita));
-  if(giriAttuali < 0) giriAttuali = 0;
+  const target = inAccelerazione ? def.giriMax : 450;
+  const velocita = inAccelerazione ? 2.8 : 1.2;
+  giriAttuali += (target - giriAttuali) * (1 - Math.exp(-dt * velocita));
+  if (giriAttuali < 0) giriAttuali = 0;
+
   angoloAlbero += (giriAttuali/60) * Math.PI*2 * dt;
+
   const norm = clamp(giriAttuali/def.giriMax, 0, 1);
-  /* guadagno */
+
+  /* Guadagno */
   const guadagno = calcCorrente.reddito/60 * dt * (0.30 + 1.95*norm*norm);
   S.soldi += guadagno;
   accumuloPopup += guadagno;
   timerPopup += dt;
-  if(timerPopup >= 1){
+  if (timerPopup >= 1) {
     timerPopup = 0;
-    if(accumuloPopup >= 1){
-      if(norm > 0.2){
-        const el = $("#popupGuadagno");
-        el.textContent = "+" + soldi(accumuloPopup);
-        el.classList.remove("vola"); void el.offsetWidth; el.classList.add("vola");
-      }
-      accumuloPopup = 0;
+    if (accumuloPopup >= 1 && norm > 0.2) {
+      payoutPopup.textContent = "+" + soldi(accumuloPopup);
+      payoutPopup.classList.remove("show"); void payoutPopup.offsetWidth; payoutPopup.classList.add("show");
     }
+    accumuloPopup = 0;
   }
-  /* temperatura */
+
+  /* Temperatura */
   const tempTarget = clamp(52 + 62*norm*norm*(1.28 - calcCorrente.sottosistemi.surriscaldamento*0.55) + (calcCorrente.battito ? 13 : 0), 20, 128);
   temperaturaAttuale += (tempTarget - temperaturaAttuale) * Math.min(1, dt*0.5);
-  /* statistiche obiettivi */
-  if(norm > 0.55){
-    S.statistiche.secondiAccelerata += dt;
-    aggiungiObiettivo("giri", dt);
-  }
+
+  /* Obiettivi stats */
+  if (norm > 0.55) S.statistiche.secondiAccelerata += dt;
+
+  /* Audio */
   AudioMotore.aggiorna(norm, giriAttuali, def, inAccelerazione ? 1 : 0.2);
-  /* aghi */
-  $("#agoContagiri").style.transform = "rotate(" + (-75 + 150*norm) + "deg)";
+
+  /* Draw engine */
   const cvOra = calcCorrente.cv * (0.10 + 0.90*Math.pow(norm, 1.35));
-  const normPot = clamp(cvOra/Math.max(1, def.obCv), 0, 1);
-  $("#agoPotenza").style.transform = "rotate(" + (-75 + 150*normPot) + "deg)";
-  disegnaMotore(angoloAlbero, i, {mancate: calcCorrente.mancatePct, accensione: 0.25 + norm});
-  /* testi a frequenza ridotta */
+  const corona = coronaDi(i);
+  disegnaMotore(angoloAlbero, i, {mancate: calcCorrente.mancatePct, accensione: 0.25 + norm, corona});
+
+  /* UI update throttled */
   ultimoAggiornamentoUI += dt;
-  if(ultimoAggiornamentoUI > 0.12){
+  if (ultimoAggiornamentoUI > 0.1) {
     ultimoAggiornamentoUI = 0;
-    aggiornaTestiMotore(def, calcCorrente, norm, cvOra);
-    aggiornaBarraObiettivi();
+    aggiornaUI(def, calcCorrente, norm, cvOra);
   }
 }
-function aggiornaTestiMotore(def, calc, norm, cvOra){
+
+function aggiornaUI(def, calc, norm, cvOra) {
+  /* Gauges */
   $("#uiGiri").textContent = formattaIntero(giriAttuali);
   $("#uiCoppia").innerHTML = formattaCv(Math.max(0, cvOra*7120/Math.max(300,giriAttuali))) + " <span class='unita'>Nm</span>";
-  $("#uiTemperatura").innerHTML = Math.round(temperaturaAttuale) + " <span class='unita'>°C</span>";
-  $("#marcatoreTemperatura").style.left = clamp((temperaturaAttuale-40)/90*100, 0, 100) + "%";
+  $("#uiTemperatura").textContent = Math.round(temperaturaAttuale);
   $("#uiPotenza").textContent = formattaCv(cvOra);
-  $("#uiEfficienza").textContent = dec1(calc.eff) + "%";
-  $("#uiObiettivoEff").textContent = "≥ " + dec1(def.obEff);
-  $("#barraEfficienzaMini").style.width = clamp(calc.eff/45*100,0,100) + "%";
-  const reg = regolazioneDi(S.motoreCorrente);
-  $("#uiMiscela").textContent = dec1(reg.miscela);
-  const stato = reg.miscela < 13 ? "RICCA" : reg.miscela > 16.5 ? "MAGRA" : "BUONA";
-  const elStato = $("#uiStatoMiscela");
-  elStato.textContent = stato;
-  elStato.style.color = stato === "BUONA" ? "var(--verde)" : "var(--ambra)";
-  $("#marcatoreMiscela").style.left = clamp((reg.miscela-9)/11*100,0,100) + "%";
+  $("#uiEfficienza").textContent = calc.eff.toFixed(1);
+  $("#uiMiscela").textContent = regolazioneDi(S.motoreCorrente).miscela.toFixed(1);
   $("#uiMancate").textContent = Math.round(calc.mancatePct) + "%";
-  $("#uiMancate").style.opacity = calc.mancatePct > 8 ? 1 : 0.65;
-  const anello = $("#anelloAuto");
-  const riemp = S.autoRev ? 0 : norm;
-  anello.style.strokeDashoffset = (94.2*(1-riemp)).toFixed(1);
-  anello.style.stroke = S.autoRev ? "#ffb84d" : "";
+
+  /* RPM gauge - 3/4 circle, -120deg to +120deg */
+  const rpmPct = norm;
+  const rpmDeg = -120 + rpmPct * 240;
+  setNeedle(rpmNeedle, rpmDeg);
+  setCircularProgress(rpmFg, rpmPct);
+  /* Red zone marker at 90% */
+  if (rpmTarget) rpmTarget.style.display = rpmPct > 0.85 ? "block" : "none";
+
+  /* Power gauge */
+  const powerPct = clamp(cvOra / def.giriMax * 60, 0, 1); // rough
+  const powerDeg = -120 + powerPct * 240;
+  setNeedle(powerNeedle, powerDeg);
+  setCircularProgress(powerFg, powerPct);
+  if (powerTarget) powerTarget.style.display = powerPct > 0.8 ? "block" : "none";
+
+  /* Temp marker */
+  setMarker(tempMarker, clamp((temperaturaAttuale-40)/88, 0, 1) * 100);
+
+  /* AFR marker */
+  const afr = regolazioneDi(S.motoreCorrente).miscela;
+  setMarker(afrMarker, clamp((afr-9)/11, 0, 1) * 100);
+
+  /* Auto-rev ring */
+  if (S.autoRev) setRing(autoRing, (Date.now()/2000)%1);
+  else setRing(autoRing, 0);
+
   aggiornaIntestazione(calc);
-  aggiornaBarreCertificazione(def, calc);
+  aggiornaCertificazione(def, calc);
+  aggiornaSuggerimento(calc);
 }
-function aggiornaBarreCertificazione(def, calc){
+
+function aggiornaCertificazione(def, calc) {
   $("#uiPosizione").textContent = (S.motoreCorrente+1) + "/24";
   const st = S.stelle[S.motoreCorrente] || 0;
-  $("#uiStelle").innerHTML = [1,2,3].map(k => "<span class='"+(k<=st?"piena":"")+"'>★</span>").join("");
-  $("#barraPotenza").style.width = clamp(calc.rapportoCv*100,0,100) + "%";
-  $("#uiBarraPotenzaTesto").textContent = formattaCv(calc.cv) + " / " + formattaCv(def.obCv) + " CV";
-  $("#barraEfficienza").style.width = clamp(calc.rapportoEff*100,0,100) + "%";
-  $("#uiBarraEfficienzaTesto").textContent = dec1(calc.eff) + " / " + dec1(def.obEff) + "%";
+  $("#uiStelle").innerHTML = [1,2,3].map(k => `<span class="${k<=st?'filled':''}">★</span>`).join("");
+
+  const hpPct = clamp(calc.rapportoCv, 0, 1.5);
+  const effPct = clamp(calc.rapportoEff, 0, 1.5);
+
+  $("#barraPotenza").style.width = (hpPct*100) + "%";
+  $("#barraEfficienza").style.width = (effPct*100) + "%";
+  $("#uiBarraPotenzaTesto").textContent = `${formattaCv(calc.cv)} / ${formattaCv(def.obCv)} CV`;
+  $("#uiBarraEfficienzaTesto").textContent = `${calc.eff.toFixed(1)} / ${def.obEff.toFixed(1)}%`;
+
+  const pronto = calc.certificabile && (S.stelle[S.motoreCorrente]||0) < 3;
   const btn = $("#btnCertifica");
-  if(S.certificati[S.motoreCorrente]){
-    btn.disabled = false; btn.classList.add("pronta");
-    btn.textContent = S.motoreCorrente >= 23 ? "RICOSTRUISCI LA SCALA (Mk " + numeroRomano(S.prestigio+2) + ")" : "COSTRUISCI IL PROSSIMO MOTORE ▶";
-  } else if(calc.certificabile){
-    btn.disabled = false; btn.classList.add("pronta");
-    btn.textContent = "CERTIFICA IL MOTORE ✓";
-  } else {
-    btn.disabled = true; btn.classList.remove("pronta");
-    btn.textContent = calc.rapportoCv < 1 ? "CERTIFICAZIONE NON PRONTA — MANCA POTENZA" : "CERTIFICAZIONE NON PRONTA — MANCA EFFICIENZA";
+  if (btn) {
+    btn.disabled = !pronto;
+    btn.textContent = pronto ? "CERTIFICA MOTORE" : "CERTIFICAZIONE NON PRONTA";
+    btn.classList.toggle("ready", pronto);
   }
 }
-/* ---------- Schermata MOTORE: componenti ---------- */
-function renderizzaGruppi(calc){
-  const migliore = calc.comps.find(c => c.id === calc.colloCompId);
-  $("#uiGruppiComponenti").innerHTML = GRUPPI.map((g, gi) => {
-    const comps = calc.comps.filter(c => c.gruppo === gi);
-    const disponibili = comps.filter(c => livelliDi(S.motoreCorrente, c.id) < c.max && !componenteBloccato(S.motoreCorrente, c)).length;
-    const haStella = migliore && migliore.gruppo === gi;
-    return "<button class='scheda-gruppo "+(gi===gruppoSelezionato?"attiva":"")+"' data-gruppo='"+gi+"'>" +
-      (haStella ? "<span class='stelletta'>★</span> " : "") + escapeHtml(g.nome) +
-      (disponibili ? "<span class='contatore'>" + disponibili + "</span>" : "") +
-      "</button>";
+
+function aggiornaSuggerimento(calc) {
+  const map = {
+    soffocamento: "Soffocamento: migliora aspirazione/scarico per far respirare il motore.",
+    surriscaldamento: "Surriscaldamento: potenzia raffreddamento/intercooler.",
+    mancate: "Mancate accensioni: aggiorna candele/impianto accensione.",
+    miscela: "Miscela: regola AFR (target 12.8–15.4) o potenzia alimentazione.",
+    potenza: "Potenza limitata: pistoni/albero/basamento al limite.",
+    collo: "Centralina: serve ECU TUNE per sbloccare la mappa.",
+    battito: "Battito in testa: riduci anticipo o migliora raffreddamento."
+  };
+  $("#uiSuggerimento").textContent = map[calc.colloTipo] || "Motore bilanciato.";
+}
+
+/* ------- Render componenti ------- */
+export function renderizzaComponenti() {
+  const i = S.motoreCorrente;
+  const def = defMotore(i);
+  const calc = calcCorrente || calcolaMotore(i);
+  const comps = componentiPerMotore(def.base);
+
+  /* Upgrade tabs */
+  const tabsHtml = GRUPPI.map((g, gi) => {
+    const count = comps.filter(c => c.gruppo === gi).length;
+    const bestInGroup = comps.some(c => c.gruppo === gi && c.id === calc.colloCompId);
+    return `<button class="upgrade-tab ${gi===gruppoSelezionato?'active':''}" data-gruppo="${gi}">
+      ${escapeHtml(g.nome)}<span class="count">${count}</span>${bestInGroup?'<span class="star">★</span>':''}
+    </button>`;
   }).join("");
-  $$("#uiGruppiComponenti .scheda-gruppo").forEach(b => b.addEventListener("click", () => {
+  $("#uiGruppiComponenti").innerHTML = tabsHtml;
+  $$("#uiGruppiComponenti .upgrade-tab").forEach(b => b.addEventListener("click", () => {
     gruppoSelezionato = parseInt(b.dataset.gruppo, 10);
     renderizzaComponenti();
   }));
-}
-function renderizzaComponenti(){
-  const i = S.motoreCorrente;
-  const calc = calcolaMotore(i);
-  renderizzaGruppi(calc);
-  /* suggerimento dinamico */
-  const compCollo = calc.comps.find(c => c.id === calc.colloCompId);
-  let testoSuggerimento;
-  if(calc.battito) testoSuggerimento = "Battito in testa: riduci l'anticipo al banco oppure migliora il raffreddamento.";
-  else if(calc.mancatePct > 8) testoSuggerimento = "Mancate accensioni (" + Math.round(calc.mancatePct) + "%): migliora " + (compCollo ? compCollo.nome.toLowerCase() : "le candele") + " per una scintilla più pulita.";
-  else testoSuggerimento = (ETICHETTE_COLLO[calc.colloTipo] || "") + " Consigliato: " + (compCollo ? compCollo.nome.toLowerCase() : "");
-  $("#uiSuggerimento").textContent = testoSuggerimento;
-  const lista = calc.comps.filter(c => c.gruppo === gruppoSelezionato);
-  $("#uiComponenti").innerHTML =
-    "<div class='riga-bottoni' style='grid-column:1/-1; margin-bottom:2px;'>" +
-      "<button class='btn-scuro' id='btnQuantita1' style='padding:7px; font-size:12px;'>Acquisto singolo</button>" +
-      "<button class='btn-scuro' id='btnQuantita10' style='padding:7px; font-size:12px;'>Acquisto ×10</button>" +
-    "</div>" +
-    lista.map(c => {
-      const lv = livelliDi(i, c.id);
-      const bloccato = componenteBloccato(i, c);
-      const maxed = lv >= c.max;
-      const costo = costoComponente(i, c, lv);
-      const puoComprare = !bloccato && !maxed && S.soldi >= costo;
-      const tag = lv === 0 ? "DI SERIE" : (maxed ? "AL MASSIMO" : "POTENZIATO");
-      let delta = "";
-      if(c.cv > 0.001) delta += "+" + dec1(c.cv*100) + "% potenza";
-      if(c.eff > 0.02) delta += (delta ? " · " : "") + "+" + dec1(c.eff*1.5) + " punti efficienza";
-      let corpo;
-      if(bloccato){
-        corpo = "<div class='blocco-testo'>🔒 Richiede<br><b>" + escapeHtml(bloccato.reqNome) + " livello " + bloccato.lvRichiesto + "</b></div>";
-      } else if(maxed){
-        corpo = "<button class='btn-compra' disabled>AL MASSIMO ✓</button>";
-      } else {
-        corpo = "<button class='btn-compra' data-compra='"+c.id+"' "+(puoComprare?"":"disabled")+">" +
-          (delta ? "<span class='delta'>" + delta + "</span>" : "") + soldi(costo) + "</button>";
-      }
-      return "<div class='carta-componente "+(c.id===calc.colloCompId && !bloccato ? "migliore":"")+(bloccato?" bloccato":"")+"'>" +
-        (c.id===calc.colloCompId && !bloccato ? "<div class='etichetta-migliore'>★ MIGLIORE</div>" : "") +
-        "<div class='nome-componente'>" + escapeHtml(c.nome) + "</div>" +
-        "<div class='riga-livello'><span class='tag-livello "+(lv>0?"toccato":"")+"'>" + tag + "</span><span class='pipette'>" + lv + "/" + c.max + "</span></div>" +
-        "<div class='desc-componente'>" + escapeHtml(c.desc) + "</div>" +
-        corpo + "</div>";
-    }).join("");
-  const b1 = $("#btnQuantita1"), b10 = $("#btnQuantita10");
-  if(b1 && b10){
-    const stile = (btn, attivo) => { btn.style.borderColor = attivo ? "var(--azzurro)" : ""; btn.style.color = attivo ? "var(--azzurro)" : ""; };
-    stile(b1, quantitaAcquisto===1); stile(b10, quantitaAcquisto===10);
-    b1.addEventListener("click", () => { quantitaAcquisto = 1; renderizzaComponenti(); });
-    b10.addEventListener("click", () => { quantitaAcquisto = 10; renderizzaComponenti(); });
+
+  /* Parts grid */
+  const list = comps.filter(c => c.gruppo === gruppoSelezionato);
+  $("#uiComponenti").innerHTML = list.map(c => {
+    const lv = livelliDi(i, c.id);
+    const maxed = lv >= c.max;
+    const blocked = componenteBloccato(i, c);
+    const isBest = (!blocked && !maxed && c.id === calc.colloCompId);
+    const costo = costoComponente(i, c, lv);
+    const deltaHp = (calc.cv - def.cvSerie) * (c.cv / comps.reduce((s,x)=>s+x.cv, 0));
+    return `
+      <div class="part-card ${isBest?'best':''} ${blocked||maxed?'locked':''}">
+        ${isBest?'<span class="part-tag">★ MIGLIORE</span>':''}
+        ${blocked?'<span class="part-tag locked">🔒 ' + escapeHtml(blocked.reqNome) + ' Lv ' + blocked.lvRichiesto + '</span>':''}
+        ${maxed?'<span class="part-tag">MAX</span>':''}
+        <div class="part-name">${escapeHtml(c.nome)}</div>
+        <div class="part-tier">${escapeHtml(ETICHETTE_COLLO[c.tipo] || c.tipo)}</div>
+        <div class="part-pips">
+          ${Array.from({length:c.max}, (_,k)=>`<span class="part-pip ${k<lv?'filled':''} ${k===c.max-1 && lv===c.max?'maxed':''}"></span>`).join("")}
+        </div>
+        <div class="part-desc">${escapeHtml(c.desc)}</div>
+        ${!maxed && !blocked ? `<div class="part-delta">+${deltaHp.toFixed(1)} CV</div>` : ''}
+        ${!maxed && !blocked
+          ? `<button class="buy-btn" data-compra="${c.id}" data-qty="${quantitaAcquisto}">${soldi(costo)}</button>`
+          : maxed ? `<div class="buy-btn" style="background:#1a3a2a;color:#2ee89a;border:1px solid #1f7a55">MAX</div>`
+          : `<div class="locked-text"><b>Bloccato:</b> ${escapeHtml(blocked.reqNome)} livello ${blocked.lvRichiesto} richiesto</div>`}
+      </div>
+    `;
+  }).join("");
+
+  /* Buy buttons */
+  $$("#uiComponenti .buy-btn").forEach(b => b.addEventListener("click", e => {
+    const id = b.dataset.compra;
+    const qty = parseInt(b.dataset.qty, 10);
+    compraComponente(i, id, qty);
+  }));
+
+  /* Quantity buttons */
+  const q1 = $("#qta1"), q10 = $("#qta10");
+  if (q1 && q10) {
+    q1.classList.toggle("toccato", quantitaAcquisto===1);
+    q10.classList.toggle("toccato", quantitaAcquisto===10);
   }
-  $$("#uiComponenti [data-compra]").forEach(b => b.addEventListener("click", () => compraComponente(b.dataset.compra)));
-  aggiornaBarreCertificazione(defMotore(i), calc);
 }
-function compraComponente(id){
-  const i = S.motoreCorrente;
-  const comp = componentiPerMotore(MOTORI[i]).find(c => c.id === id);
-  if(!comp) return;
-  if(!S.parti[i]) S.parti[i] = {};
-  let comprati = 0;
-  for(let k = 0; k < quantitaAcquisto; k++){
-    const lv = livelliDi(i, id);
-    if(lv >= comp.max || componenteBloccato(i, comp)) break;
-    const costo = costoComponente(i, comp, lv);
-    if(S.soldi < costo) break;
-    S.soldi -= costo;
-    S.parti[i][id] = lv + 1;
-    comprati++;
+
+/* Quantity selector injected in UI */
+function getQtyButtonsHtml() {
+  return `<div style="display:flex;gap:8px;margin:8px 0;">
+    <button id="qta1" class="btn-scuro tag-livello ${quantitaAcquisto===1?'toccato':''}" style="flex:1;padding:8px;">×1</button>
+    <button id="qta10" class="btn-scuro tag-livello ${quantitaAcquisto===10?'toccato':''}" style="flex:1;padding:8px;">×10</button>
+  </div>`;
+}
+
+/* Inject qty buttons before parts grid */
+function injectQtyButtons() {
+  const grid = $("#uiComponenti");
+  if (grid && !$("#qta1")) {
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = getQtyButtonsHtml();
+    grid.parentNode.insertBefore(wrapper.firstElementChild, grid);
+    $("#qta1").addEventListener("click", () => { quantitaAcquisto=1; renderizzaComponenti(); });
+    $("#qta10").addEventListener("click", () => { quantitaAcquisto=10; renderizzaComponenti(); });
   }
-  if(comprati > 0){
-    S.statistiche.miglioramenti += comprati;
-    aggiungiObiettivo("componenti", comprati);
-    aggiungiEsperienzaPass(comprati * 2);
-    salvaTraUnPo();
+}
+
+function compraComponente(motoreIdx, compId, qty) {
+  const def = defMotore(motoreIdx);
+  const comp = componentiPerMotore(def.base).find(c => c.id === compId);
+  if (!comp) return;
+  let totale = 0;
+  for (let k=0;k<qty;k++) {
+    const lv = livelliDi(motoreIdx, compId);
+    if (lv >= comp.max) break;
+    const costo = costoComponente(motoreIdx, comp, lv);
+    if (S.soldi < costo) { if (k===0) mostraToast("Soldi insufficienti"); break; }
+    S.soldi -= costo; totale += costo;
+    if (!S.parti[motoreIdx]) S.parti[motoreIdx] = {};
+    S.parti[motoreIdx][compId] = lv + 1;
+    S.statistiche.miglioramenti++;
+  }
+  if (totale > 0) {
+    mostraToast(`Acquistato ${comp.nome} ×${qty} per ${soldi(totale)}`);
+    salva();
     renderizzaComponenti();
     aggiornaIntestazione();
-  } else {
-    mostraToast("Fondi insufficienti per questo componente.");
+    renderizzaCollezione();
   }
 }
-/* ---------- Certificazione e avanzamento ---------- */
-function certificaMotore(){
+
+/* ------- Certificazione ------- */
+export function certificaMotore() {
   const i = S.motoreCorrente;
   const calc = calcolaMotore(i);
-  if(S.certificati[i] || !calc.certificabile) return;
-  const minRap = Math.min(calc.rapportoCv, calc.rapportoEff);
-  const stelle = minRap >= 1.30 ? 3 : minRap >= 1.15 ? 2 : 1;
-  S.certificati[i] = true;
-  S.stelle[i] = stelle;
-  S.trofei += stelle;
-  aggiungiEsperienzaPass(25);
+  if (!calc.certificabile) { mostraToast("Obiettivi non raggiunti"); return; }
+  if (!S.certificati[i]) S.certificati[i] = true;
+  const stelle = S.stelle[i] || 0;
+  if (stelle < 3) S.stelle[i] = stelle + 1;
+  const bonus = [0, 0.15, 0.30][stelle+1] || 0;
+  if (!S.assetti[i]) S.assetti[i] = assetto(i);
+  S.assetti[i].certBonus = bonus;
   salva();
-  if(window.navigator && navigator.vibrate) navigator.vibrate([40,40,80]);
-  mostraToast("Motore certificato! ★".repeat(stelle));
-  apriModale(
-    "<h2>✓ Motore certificato</h2>" +
-    "<div class='testo'><b>" + escapeHtml(defMotore(i).nome) + "</b> ha superato entrambi i test al limite di giri.</div>" +
-    "<div class='riga-obiettivo'><div class='testi'><div class='nome-obiettivo'>Potenza</div><div class='premi'>"+formattaCv(calc.cv)+" / "+formattaCv(defMotore(i).obCv)+" CV</div></div></div>" +
-    "<div class='riga-obiettivo'><div class='testi'><div class='nome-obiettivo'>Efficienza</div><div class='premi'>"+dec1(calc.eff)+" / "+dec1(defMotore(i).obEff)+"%</div></div></div>" +
-    "<div class='riga-obiettivo'><div class='testi'><div class='nome-obiettivo'>Stelle guadagnate</div><div class='premi' style='font-size:18px; color:var(--ambra);'>★".repeat(stelle) + "☆".repeat(3-stelle) + "</div></div></div>" +
-    "<div class='testo'><i>Sapevi che...?</i> " + escapeHtml(defMotore(i).fatto) + "</div>" +
-    "<button class='btn-verde' id='btnChiudiModale' style='width:100%;'>TORNA IN OFFICINA</button>"
-  );
-  renderizzaComponenti(); aggiornaIntestazione(); renderizzaCollezione();
+  mostraToast(`Motore certificato! ★${S.stelle[i]} — Bonus: +${Math.round(bonus*100)}%`);
+  aggiornaIntestazione();
+  renderizzaComponenti();
+  renderizzaCollezione();
 }
-function costruisciProssimo(){
-  const i = S.motoreCorrente;
-  if(!S.certificati[i]) return;
-  if(i >= 23){
-    apriModale(
-      "<h2>♻ Ricostruzione completa</h2>" +
-      "<div class='testo'>Hai certificato tutti e 24 i motori, compreso il Ceppo-28. Puoi <b>ricostruire l'intera scala</b> come <b>Mk " + numeroRomano(S.prestigio+2) + "</b>: obiettivi di potenza più alti, costi e redditi scalati.<br><br>Conserverai: <b>carte, ricerche, lega, gettoni e chiavi</b>. Si azzerano: componenti installati e certificazioni.</div>" +
-      "<div class='riga-bottoni'><button class='btn-scuro' id='btnAnnullaRicostruzione'>ANNULLA</button><button class='btn-verde' id='btnConfermaRicostruzione'>RICOSTRUISCI</button></div>"
-    );
-    $("#btnAnnullaRicostruzione").addEventListener("click", chiudiModale);
-    $("#btnConfermaRicostruzione").addEventListener("click", () => {
-      S.prestigio++;
-      S.certificati = []; S.stelle = []; S.parti = {};
-      S.motoreCorrente = 0;
-      gruppoSelezionato = 0;
-      if(S.banchiSbloccati >= 2 && !S.banchi[1]){ /* il banco 2 resta da acquistare */ }
-      salva(); chiudiModale();
-      mostraToast("Scala ricostruita come Mk " + numeroRomano(S.prestigio+1) + "! Obiettivi più ambiziosi.");
-      renderizzaComponenti(); renderizzaCollezione(); aggiornaIntestazione();
-    });
-    return;
-  }
-  S.motoreCorrente = i + 1;
-  gruppoSelezionato = 0;
-  giriAttuali = 0;
-  salva();
-  const def = defMotore(S.motoreCorrente);
-  apriModale(
-    "<h2>🔧 Nuovo motore in officina</h2>" +
-    "<div class='testo'><b style='font-size:17px;'>" + escapeHtml(def.nome) + "</b><br>" + def.cc.toLocaleString("it-IT") + " cc · " + " " + testoCilindri(def.cyl) + " · " + escapeHtml(DISPOSIZIONI[def.disp]) + " · " + def.tempi + " tempi</div>" +
-    "<div class='testo'><i>" + escapeHtml(def.tratto) + "</i></div>" +
-    "<div class='testo'><i>Sapevi che...?</i> " + escapeHtml(def.fatto) + "</div>" +
-    "<button class='btn-verde' id='btnChiudiModale' style='width:100%;'>COMINCIAMO A COSTRUIRLO</button>"
-  );
-  renderizzaComponenti(); aggiornaIntestazione(); renderizzaCollezione();
-  if(S.motoreCorrente === 5) setTimeout(() => mostraToast("Dal sesto motore: Coppa Settimanale e eventi giornalieri sbloccati al banco!"), 600);
-}
-function collegaPedale(){
-  const palco = $("#palco");
-  const btn = $("#btnAccelerare");
-  const premi = (e) => {
-    if(e && e.preventDefault) e.preventDefault();
-    premuto = true;
-    AudioMotore.assicura();
-    btn.classList.add("premuto");
-  };
-  const rilascia = (e) => {
-    premuto = false;
-    btn.classList.remove("premuto");
-  };
-  palco.addEventListener("pointerdown", premi);
-  btn.addEventListener("pointerdown", premi);
-  window.addEventListener("pointerup", rilascia);
-  window.addEventListener("pointercancel", rilascia);
-  palco.addEventListener("contextmenu", e => e.preventDefault());
-  btn.addEventListener("contextmenu", e => e.preventDefault());
-  btn.addEventListener("keydown", e => { if(e.code === "Space"){ e.preventDefault(); premi(e); } });
-  btn.addEventListener("keyup", e => { if(e.code === "Space"){ e.preventDefault(); rilascia(e); } });
-}
-export function angoloAttuale(){ return angoloAlbero; }
 
-export { aggiornaSim, renderizzaComponenti, certificaMotore, costruisciProssimo, collegaPedale };
+/* ------- Prossimo motore ------- */
+export function costruisciProssimo() {
+  if (S.motoreCorrente >= 23) { mostraToast("Hai completato la scala! Usa RICOSTRUZIONE."); return; }
+  S.motoreCorrente++;
+  S.parti[S.motoreCorrente] = {};
+  S.regolazioni[S.motoreCorrente] = {miscela:14.7, anticipo:20, fasatura:0};
+  S.assetti[S.motoreCorrente] = assetto(S.motoreCorrente);
+  gruppoSelezionato = 0;
+  giriAttuali = 0; angoloAlbero = 0; temperaturaAttuale = 22;
+  salva();
+  aggiornaIntestazione();
+  renderizzaComponenti();
+  renderizzaCollezione();
+  if (S.motoreCorrente === 5) setTimeout(() => mostraToast("Dal 6° motore: Coppa Settimanale ed eventi giornalieri sbloccati al Banco!"), 600);
+}
+
+/* ------- Pedale accelerazione ------- */
+export function collegaPedale() {
+  const stage = $("#palco");
+  const btn = $("#btnAccelerare");
+  const press = (e) => { if (e && e.preventDefault) e.preventDefault(); premuto = true; AudioMotore.assicura(); btn.classList.add("pressed"); };
+  const release = (e) => { premuto = false; btn.classList.remove("pressed"); };
+  stage.addEventListener("pointerdown", press);
+  btn.addEventListener("pointerdown", press);
+  window.addEventListener("pointerup", release);
+  window.addEventListener("pointercancel", release);
+  stage.addEventListener("contextmenu", e => e.preventDefault());
+  btn.addEventListener("contextmenu", e => e.preventDefault());
+  btn.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); press(e); } });
+  btn.addEventListener("keyup", e => { if (e.code === "Space") { e.preventDefault(); release(e); } });
+}
+
+/* Called from main.js init */
+export function initMotore() {
+  injectQtyButtons();
+  collegaPedale();
+  $("#btnCertifica").addEventListener("click", certificaMotore);
+  renderizzaComponenti();
+}
