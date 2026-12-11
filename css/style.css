@@ -38,6 +38,10 @@ button:disabled{cursor:default; opacity:.55;}
   .phone{border-left:1px solid var(--border); border-right:1px solid var(--border);}
 }
 
+/* ===== Schermi (tab content) ===== */
+.schermo{display:none; padding:8px 10px 20px;}
+.schermo.attivo{display:block;}
+
 /* ===== TOP BAR ===== */
 .topbar{
   display:grid; grid-template-columns:auto 1fr auto;
