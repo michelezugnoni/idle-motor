@@ -1,7 +1,7 @@
 /* ============================================================
    MAIN — Avvio, loop rAF, guadagni offline, init moduli (V1)
    ============================================================ */
-import { AudioMotore } from "./audio.js";
+
 import { calcolaMotore } from "./calcolo.js";
 import { aggiornaBarraObiettivi, aggiornaIntestazione, apriModale, controllaGiorno, mostraToast } from "./comuni.js";
 import { disegnaMotore } from "./disegno.js";
@@ -43,7 +43,6 @@ function collegaPedale() {
   const premi = (e) => {
     if (e && e.preventDefault) e.preventDefault();
     setPremuto(true);
-    AudioMotore.assicura();
     btn.classList.add("pressed");
   };
   const rilascia = (e) => {
@@ -90,15 +89,6 @@ function avvia() {
   renderizzaGara();
   renderizzaRegolazione();
   renderizzaAssetto();
-
-  /* Sound toggle - nascosto in basso a destra */
-  const btnSuono = document.createElement("button");
-  btnSuono.id = "btnSuono";
-  btnSuono.title = "Suono motore";
-  btnSuono.style.cssText = "position:fixed;bottom:90px;right:12px;z-index:30;width:40px;height:40px;border-radius:50%;background:var(--bg-panel);border:1px solid var(--border);display:grid;place-items:center;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.3);opacity:0.8;transition:opacity .2s;";
-  btnSuono.textContent = S.suono ? "🔊" : "🔇";
-  btnSuono.addEventListener("click", () => { S.suono = !S.suono; btnSuono.textContent = S.suono ? "🔊" : "🔇"; });
-  document.body.appendChild(btnSuono);
 
   /* Reset save (dev) */
   if (location.hash === "#reset") {
